@@ -1,24 +1,38 @@
 "use client";
 import React, { useState, useEffect } from "react";
-import { useSearchParams } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import Breadcrumb from "../Common/Breadcrumb";
 import CustomSelect from "./CustomSelect";
 import CategoryDropdown from "./CategoryDropdown";
+import BrandDropdown from "./BrandDropdown";
+import CategoryBrandBrowser from "./CategoryBrandBrowser";
 import PriceDropdown from "./PriceDropdown";
 import SingleGridItem from "../Shop/SingleGridItem";
 import SingleListItem from "../Shop/SingleListItem";
 
 const ShopWithSidebar = () => {
+  const router = useRouter();
   const searchParams = useSearchParams();
+  const category = searchParams.get("category") || "";
   const [productStyle, setProductStyle] = useState("grid");
   const [productSidebar, setProductSidebar] = useState(false);
   const [stickyMenu, setStickyMenu] = useState(false);
   const [products, setProducts] = useState<any[]>([]);
   const [categories, setCategories] = useState<any[]>([]);
-  const [selectedBoard, setSelectedBoard] = useState("");
-  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>([]);
+  const [brandOptions, setBrandOptions] = useState<string[]>([]);
+  const brand = searchParams.get("brand") || "";
+  const [selectedBoard, setSelectedBoard] = useState(brand);
+  const [selectedCategoryIds, setSelectedCategoryIds] = useState<string[]>(category ? [category] : []);
   const [priceRange, setPriceRange] = useState<[number, number]>([0, 0]);
   const [loading, setLoading] = useState(true);
+
+  useEffect(() => {
+    setSelectedBoard(brand);
+  }, [brand]);
+
+  useEffect(() => {
+    setSelectedCategoryIds(category ? [category] : []);
+  }, [category]);
 
   const handleStickyMenu = () => {
     if (window.scrollY >= 80) {
@@ -39,9 +53,20 @@ const ShopWithSidebar = () => {
       const API_URL = process.env.NEXT_PUBLIC_API_URL || "https://all-india-boards-admin-backend.onrender.com/api";
       try {
         setLoading(true);
-        // Fetch products
-        const productsRes = await fetch(`${API_URL}/products`);
-        const productsData = await productsRes.json();
+        // Fetch every product page so category and brand filters cover the full catalogue.
+        const firstProductsRes = await fetch(`${API_URL}/products?page=1`);
+        if (!firstProductsRes.ok) throw new Error("Could not fetch products");
+        const firstProductsData = await firstProductsRes.json();
+        const totalPages = Math.max(1, Number(firstProductsData.totalPages) || 1);
+        const productPages = [firstProductsData];
+        for (let page = 2; page <= totalPages; page += 1) {
+          const productsRes = await fetch(`${API_URL}/products?page=${page}`);
+          if (!productsRes.ok) throw new Error(`Could not fetch products page ${page}`);
+          productPages.push(await productsRes.json());
+        }
+        const productsData = {
+          products: productPages.flatMap((page) => Array.isArray(page.products) ? page.products : []),
+        };
         let mappedProducts: any[] = [];
         if (productsData && productsData.products) {
           mappedProducts = productsData.products.map((item: any) => ({
@@ -74,6 +99,13 @@ const ShopWithSidebar = () => {
             id: c._id
           })));
         }
+
+        const brandsRes = await fetch(`${API_URL}/brands`);
+        if (!brandsRes.ok) throw new Error("Could not fetch brands");
+        const brandsData = await brandsRes.json();
+        if (Array.isArray(brandsData)) {
+          setBrandOptions(brandsData.map((item: any) => item.name).filter(Boolean));
+        }
       } catch (err) {
         console.error("Failed to fetch shop details:", err);
       } finally {
@@ -85,16 +117,24 @@ const ShopWithSidebar = () => {
   }, []);
 
   const search = (searchParams.get("search") || "").trim().toLowerCase();
-  const category = searchParams.get("category") || "";
   const priceBounds: [number, number] = products.length
     ? [Math.min(...products.map((product) => Number(product.price) || 0)), Math.max(...products.map((product) => Number(product.price) || 0))]
     : [0, 0];
-  const boardNames = Array.from(new Set(products.map((product) => product.boardName).filter(Boolean))).sort();
+  const boardNames = Array.from(new Set([
+    ...brandOptions,
+    ...products.map((product) => product.boardName),
+  ].filter(Boolean))).sort((a, b) => a.localeCompare(b));
+  const categoryName = categories.find((item) => item.id === category)?.name || "Category";
+  const categoryBrands = Array.from(new Set(
+    products
+      .filter((product) => product.categoryId === category)
+      .map((product) => product.boardName)
+      .filter(Boolean)
+  )).sort((a, b) => a.localeCompare(b));
   const filteredProducts = products.filter((product) => {
     const text = `${product.title} ${product.boardName} ${product.categoryName}`.toLowerCase();
     const matchesSearch = !search || text.includes(search);
-    const matchesCategory = (!category || product.categoryId === category || product.categoryName.toLowerCase() === category.toLowerCase())
-      && (!selectedCategoryIds.length || selectedCategoryIds.includes(product.categoryId));
+    const matchesCategory = !selectedCategoryIds.length || selectedCategoryIds.includes(product.categoryId);
     const matchesBoard = !selectedBoard || product.boardName === selectedBoard;
     const matchesPrice = Number(product.price) >= priceRange[0] && Number(product.price) <= priceRange[1];
     return matchesSearch && matchesCategory && matchesBoard && matchesPrice;
@@ -105,6 +145,12 @@ const ShopWithSidebar = () => {
     setSelectedCategoryIds([]);
     setSelectedBoard("");
     setPriceRange(priceBounds);
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete("category");
+    params.delete("brand");
+    params.delete("browseBrands");
+    params.delete("search");
+    router.replace(params.size ? `/shop?${params.toString()}` : "/shop");
   };
 
   useEffect(() => {
@@ -126,6 +172,17 @@ const ShopWithSidebar = () => {
       window.removeEventListener("scroll", handleStickyMenu);
     };
   }, [productSidebar]);
+
+  if (category && searchParams.get("browseBrands") === "1" && !brand) {
+    return (
+      <CategoryBrandBrowser
+        categoryId={category}
+        categoryName={categoryName}
+        brands={categoryBrands}
+        loading={loading}
+      />
+    );
+  }
 
   return (
     <>
@@ -192,7 +249,7 @@ const ShopWithSidebar = () => {
                   {/* // <!-- price range box --> */}
                   <PriceDropdown min={priceBounds[0]} max={priceBounds[1]} value={priceRange} onChange={setPriceRange} />
 
-                  {boardNames.length > 0 && <div className="rounded-lg bg-white p-5 shadow-1"><p className="mb-3 text-dark">Brand</p><div className="flex flex-col gap-2">{boardNames.map((board) => <button type="button" key={board} onClick={() => setSelectedBoard(selectedBoard === board ? "" : board)} className={`text-left text-sm hover:text-blue ${selectedBoard === board ? "text-blue font-medium" : "text-dark-4"}`}>{board}</button>)}</div></div>}
+                  {boardNames.length > 0 && <BrandDropdown brands={boardNames} selectedBrand={selectedBoard} onSelect={setSelectedBoard} />}
                 </div>
               </form>
             </div>

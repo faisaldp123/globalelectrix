@@ -17,6 +17,7 @@ const Header = () => {
   const [categories, setCategories] = useState<{ label: string; value: string }[]>([]);
   const [selectedCategory, setSelectedCategory] = useState("0");
   const [boardNames, setBoardNames] = useState<string[]>([]);
+  const [managedBrands, setManagedBrands] = useState<string[]>([]);
   const [navigationOpen, setNavigationOpen] = useState(false);
   const [stickyMenu, setStickyMenu] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
@@ -64,7 +65,7 @@ const Header = () => {
             return product.brand?.name || product.boardName || product.manufacturer;
           })
           .filter((name): name is string => typeof name === "string" && name.trim().length > 0);
-        setBoardNames(Array.from(new Set(names)).sort((a, b) => a.localeCompare(b)));
+        setBoardNames((current) => Array.from(new Set([...current, ...names])).sort((a, b) => a.localeCompare(b)));
       })
       .catch(() => setBoardNames([]));
   }, []);
@@ -73,8 +74,21 @@ const Header = () => {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "https://all-india-boards-admin-backend.onrender.com/api";
     fetch(`${apiUrl}/categories`)
       .then((response) => response.json())
-      .then((data) => Array.isArray(data) && setCategories(data.map((category: { _id: string; name: string }) => ({ label: category.name, value: category._id }))))
+      .then((data) => {
+        if (!Array.isArray(data)) return;
+        setCategories(data.map((category: { _id: string; name: string }) => ({ label: category.name, value: category._id })));
+      })
       .catch(() => setCategories([]));
+  }, []);
+
+  useEffect(() => {
+    const apiUrl = process.env.NEXT_PUBLIC_API_URL || "https://all-india-boards-admin-backend.onrender.com/api";
+    fetch(`${apiUrl}/brands`)
+      .then((response) => response.json())
+      .then((data) => {
+        if (Array.isArray(data)) setManagedBrands(data.map((brand: { name: string }) => brand.name));
+      })
+      .catch(() => setManagedBrands([]));
   }, []);
 
   const handleSearch = (event: React.FormEvent) => {
@@ -95,15 +109,16 @@ const Header = () => {
     router.push("/");
   };
 
-  const options = [{ label: "All Categories", value: "0" }, ...categories];
+  const options = [{ label: "Category", value: "0" }, ...categories];
+  const brandNames = Array.from(new Set([...boardNames, ...managedBrands])).sort((a, b) => a.localeCompare(b));
   const navigationMenu: Menu[] = menuData.map((item) => item.title.toLowerCase() === "pages" ? {
     ...item,
-    title: "All Categories",
-    submenu: categories.map((category, index) => ({
+    title: "Brand",
+    submenu: brandNames.map((brand, index) => ({
       id: 1000 + index,
-      title: category.label,
+      title: brand,
       newTab: false,
-      path: `/shop?category=${encodeURIComponent(category.value)}`,
+      path: `/shop?brand=${encodeURIComponent(brand)}`,
     })),
   } : item);
 

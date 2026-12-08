@@ -3,6 +3,7 @@ import { useDispatch } from "react-redux";
 import { AppDispatch } from "@/redux/store";
 import { CartItem, removeItemFromCart } from "@/redux/features/cart-slice";
 import Image from "next/image";
+import Link from "next/link";
 
 type SingleItemProps = {
   item: CartItem;
@@ -24,13 +25,21 @@ const SingleItem = ({ item, removeItemFromCart }: SingleItemProps) => {
   return (
     <div className="flex items-center justify-between gap-5">
       <div className="w-full flex items-center gap-6">
-        <div className="flex items-center justify-center rounded-[10px] bg-gray-3 max-w-[90px] w-full h-22.5">
-          <Image src={thumbnail} alt={item.title || "product"} width={100} height={100} />
-        </div>
+        <Link href={`/products/${encodeURIComponent(String(item.id))}`} aria-label={`View ${item.title || "product"}`}>
+          <div className="flex items-center justify-center rounded-[10px] bg-white max-w-[90px] w-full h-22.5 overflow-hidden">
+            <Image
+              src={thumbnail}
+              alt={item.title || "product"}
+              width={100}
+              height={100}
+              className="h-full w-full object-contain p-2"
+            />
+          </div>
+        </Link>
 
         <div>
           <h3 className="font-medium text-dark mb-1 ease-out duration-200 hover:text-blue">
-            <a href="#"> {item.title} </a>
+            <Link href={`/products/${encodeURIComponent(String(item.id))}`}> {item.title} </Link>
           </h3>
           <p className="text-custom-sm">Price: ₹{item.discountedPrice}</p>
         </div>

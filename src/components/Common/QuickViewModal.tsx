@@ -22,6 +22,10 @@ const QuickViewModal = () => {
 
   const [activePreview, setActivePreview] = useState(0);
 
+  useEffect(() => {
+    setActivePreview(0);
+  }, [product.id]);
+
   // preview modal
   const handlePreviewSlider = () => {
     dispatch(updateproductDetails(product));
@@ -97,7 +101,7 @@ const QuickViewModal = () => {
                     <button
                       onClick={() => setActivePreview(key)}
                       key={key}
-                      className={`flex items-center justify-center w-20 h-20 overflow-hidden rounded-lg bg-gray-1 ease-out duration-200 hover:border-2 hover:border-blue ${activePreview === key && "border-2 border-blue"
+                      className={`flex items-center justify-center w-20 h-20 overflow-hidden rounded-lg bg-white ease-out duration-200 hover:border-2 hover:border-blue ${activePreview === key && "border-2 border-blue"
                         }`}
                     >
                       <Image
@@ -105,13 +109,13 @@ const QuickViewModal = () => {
                         alt="thumbnail"
                         width={61}
                         height={61}
-                        className="aspect-square"
+                        className="aspect-square object-contain p-1"
                       />
                     </button>
                   ))}
                 </div>
 
-                <div className="relative z-1 overflow-hidden flex items-center justify-center w-full sm:min-h-[508px] bg-gray-1 rounded-lg border border-gray-3">
+                <div className="relative z-1 overflow-hidden flex items-center justify-center w-full sm:min-h-[508px] bg-white rounded-lg border border-gray-3">
                   <div>
                     <button
                       onClick={handlePreviewSlider}
@@ -141,6 +145,7 @@ const QuickViewModal = () => {
                         alt="products-details"
                         width={400}
                         height={400}
+                        className="object-contain"
                       />
                     )}
                   </div>

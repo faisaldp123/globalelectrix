@@ -4,10 +4,11 @@ import { useParams, useSearchParams } from "next/navigation";
 import Breadcrumb from "../Common/Breadcrumb";
 import Image from "next/image";
 import Newsletter from "../Common/Newsletter";
-import RecentlyViewdItems from "./RecentlyViewd";
+import SimilarProducts from "./SimilarProducts";
 import { usePreviewSlider } from "@/app/context/PreviewSliderContext";
 import { AppDispatch, useAppSelector } from "@/redux/store";
 import { addItemToWishlist, removeItemFromWishlist } from "@/redux/features/wishlist-slice";
+import { updateproductDetails } from "@/redux/features/product-details";
 import { useDispatch } from "react-redux";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
@@ -147,16 +148,38 @@ const ShopDetails = () => {
       .then((response) => response.ok ? response.json() : Promise.reject())
       .then((data) => {
         const item = data.product || data;
-        const sourceImages = Array.isArray(item.images) && item.images.length
-          ? item.images
+        const sourceImages = Array.isArray(item.images)
+          ? item.images.filter(
+              (image: unknown) => typeof image === "string" && image.trim()
+            )
+          : [];
+        const productImages = sourceImages.length
+          ? sourceImages
           : ["/images/hero/new-01.png"];
+        const previewImages = Array.isArray(item.imgs?.previews)
+          ? item.imgs.previews.filter(
+              (image: unknown) => typeof image === "string" && image.trim()
+            )
+          : [];
+        const thumbnailImages = Array.isArray(item.imgs?.thumbnails)
+          ? item.imgs.thumbnails.filter(
+              (image: unknown) => typeof image === "string" && image.trim()
+            )
+          : [];
         setLoadedProduct({
           ...item,
           id: item._id || item.id,
           title: item.name || item.title || "Product",
           discountedPrice: item.discountedPrice ?? item.price ?? 0,
           price: item.price ?? 0,
-          imgs: item.imgs || { thumbnails: sourceImages, previews: sourceImages },
+          imgs: {
+            thumbnails: thumbnailImages.length
+              ? thumbnailImages
+              : previewImages.length
+                ? previewImages
+                : productImages,
+            previews: previewImages.length ? previewImages : productImages,
+          },
         });
       })
       .catch(() => undefined);
@@ -167,11 +190,15 @@ const ShopDetails = () => {
   }, [productId]);
 
   useEffect(() => {
+    setPreviewImg(0);
+  }, [productId]);
+
+  useEffect(() => {
     if (typeof window !== "undefined") localStorage.setItem("productDetails", JSON.stringify(product));
   }, [product]);
 
-  // pass the product here when you get the real data.
   const handlePreviewSlider = () => {
+    dispatch(updateproductDetails(product));
     openPreviewModal();
   };
 
@@ -245,9 +272,8 @@ const ShopDetails = () => {
             <div className="max-w-[1170px] w-full mx-auto px-4 sm:px-8 xl:px-0">
               <div className="flex flex-col lg:flex-row gap-7.5 xl:gap-17.5">
                 <div className="lg:max-w-[570px] w-full">
-                  <div className="lg:min-h-[512px] rounded-lg shadow-1 bg-gray-2 p-4 sm:p-7.5 relative flex items-center justify-center">
-                    <div>
-                      <button
+                  <div className="relative mx-auto aspect-square w-full max-w-[512px] overflow-hidden rounded-lg bg-white p-4 shadow-1 sm:p-7.5">
+                    <button
                         onClick={handlePreviewSlider}
                         aria-label="button for zoom"
                         className="gallery__Image w-11 h-11 rounded-[5px] bg-gray-1 shadow-1 flex items-center justify-center ease-out duration-200 text-dark hover:text-blue absolute top-4 lg:top-6 right-4 lg:right-6 z-50"
@@ -267,17 +293,17 @@ const ShopDetails = () => {
                             fill=""
                           />
                         </svg>
-                      </button>
+                    </button>
 
-                      {product.imgs?.previews?.[previewImg] && (
-                        <Image
-                          src={product.imgs.previews[previewImg]}
-                          alt="products-details"
-                          width={400}
-                          height={400}
-                        />
-                      )}
-                    </div>
+                    {product.imgs?.previews?.[previewImg] && (
+                      <Image
+                        src={product.imgs.previews[previewImg]}
+                        alt={product.title}
+                        width={400}
+                        height={400}
+                        className="h-full w-full object-contain"
+                      />
+                    )}
                   </div>
 
                   {/* ?  &apos;border-blue &apos; :  &apos;border-transparent&apos; */}
@@ -286,7 +312,7 @@ const ShopDetails = () => {
                       <button
                         onClick={() => setPreviewImg(key)}
                         key={key}
-                        className={`flex items-center justify-center w-15 sm:w-25 h-15 sm:h-25 overflow-hidden rounded-lg bg-gray-2 shadow-1 ease-out duration-200 border-2 hover:border-blue ${key === previewImg
+                        className={`flex shrink-0 items-center justify-center w-15 sm:w-25 h-15 sm:h-25 overflow-hidden rounded-lg bg-white shadow-1 ease-out duration-200 border-2 hover:border-blue ${key === previewImg
                           ? "border-blue"
                           : "border-transparent"
                           }`}
@@ -296,6 +322,7 @@ const ShopDetails = () => {
                           height={50}
                           src={item}
                           alt="thumbnail"
+                          className="h-full w-full object-contain p-1"
                         />
                       </button>
                     ))}
@@ -1616,7 +1643,7 @@ const ShopDetails = () => {
             </div>
           </section>
 
-          <RecentlyViewdItems />
+          <SimilarProducts product={product} />
 
           <Newsletter />
         </>

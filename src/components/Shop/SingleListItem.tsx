@@ -8,8 +8,8 @@ import { addItemToCart } from "@/redux/features/cart-slice";
 import { addItemToWishlist } from "@/redux/features/wishlist-slice";
 import { useDispatch } from "react-redux";
 import { AppDispatch } from "@/redux/store";
-import Link from "next/link";
 import Image from "next/image";
+import ProductCardLink from "@/components/Common/ProductCardLink";
 
 const SingleListItem = ({ item }: { item: Product }) => {
   const { openModal } = useModalContext();
@@ -41,12 +41,18 @@ const SingleListItem = ({ item }: { item: Product }) => {
   };
 
   return (
-    <div className="group rounded-lg bg-white shadow-1">
-      <div className="flex">
-        <div className="shadow-list relative overflow-hidden flex items-center justify-center max-w-[270px] w-full sm:min-h-[270px] p-4">
-          <Image src={item.imgs.previews[0]} alt="" width={250} height={250} />
+    <div className="group relative h-[270px] rounded-lg bg-white shadow-1">
+      <div className="flex h-full">
+        <div className="shadow-list relative h-full w-2/5 max-w-[270px] shrink-0 overflow-hidden flex items-center justify-center bg-white p-4">
+          <Image
+            src={item.imgs.previews[0]}
+            alt={item.title}
+            width={250}
+            height={250}
+            className="h-full w-full object-contain"
+          />
 
-          <div className="absolute left-0 bottom-0 translate-y-full w-full flex items-center justify-center gap-2.5 pb-5 ease-linear duration-200 group-hover:translate-y-0">
+          <div className="absolute left-0 bottom-0 z-20 translate-y-full w-full flex items-center justify-center gap-2.5 pb-5 ease-linear duration-200 group-hover:translate-y-0">
             <button
               onClick={() => {
                 openModal();
@@ -109,10 +115,10 @@ const SingleListItem = ({ item }: { item: Product }) => {
           </div>
         </div>
 
-        <div className="w-full flex flex-col gap-5 sm:flex-row sm:items-center justify-center sm:justify-between py-5 px-4 sm:px-7.5 lg:pl-11 lg:pr-12">
+        <div className="h-full min-w-0 flex-1 flex flex-col gap-5 sm:flex-row sm:items-center justify-center sm:justify-between py-5 px-4 sm:px-7.5 lg:pl-11 lg:pr-12">
           <div>
-            <h3 className="font-medium text-dark ease-out duration-200 hover:text-blue mb-1.5">
-              <Link href="/shop-details"> {item.title} </Link>
+            <h3 className="mb-1.5 line-clamp-2 font-medium text-dark ease-out duration-200 group-hover:text-blue">
+              {item.title}
             </h3>
 
             <span className="flex items-center gap-2 font-medium text-lg">
@@ -157,6 +163,7 @@ const SingleListItem = ({ item }: { item: Product }) => {
 
             <p className="text-custom-sm">({item.reviews})</p>
           </div>
+          <ProductCardLink id={item.id} title={item.title} />
         </div>
       </div>
     </div>

@@ -30,7 +30,19 @@ const Categories = () => {
 
   useEffect(() => {
     const url = process.env.NEXT_PUBLIC_API_URL || "https://all-india-boards-admin-backend.onrender.com/api";
-    fetch(`${url}/categories`).then((r) => r.json()).then((items) => setCategories(items.filter((item: any) => item.isFeatured !== false).map((item: any) => ({ title: item.name, img: item.image || "/images/categories/category-01.png" })))).catch(console.error);
+    fetch(`${url}/categories`)
+      .then((response) => {
+        if (!response.ok) throw new Error("Could not load categories");
+        return response.json();
+      })
+      .then((items) => setCategories(items
+        .filter((item: any) => item.isFeatured !== false)
+        .map((item: any) => ({
+          id: item._id,
+          title: item.name,
+          img: item.image || "/images/categories/category-01.png",
+        }))))
+      .catch((error) => console.error("Failed to load home categories:", error));
   }, []);
 
   return (

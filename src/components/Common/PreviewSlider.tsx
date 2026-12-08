@@ -12,6 +12,7 @@ const PreviewSliderModal = () => {
   const { closePreviewModal, isModalPreviewOpen } = usePreviewSlider();
 
   const data = useAppSelector((state) => state.productDetailsReducer.value);
+  const images = data.imgs?.previews || [];
 
   const sliderRef = useRef(null);
 
@@ -94,27 +95,20 @@ const PreviewSliderModal = () => {
         </button>
       </div>
 
-      <Swiper ref={sliderRef} slidesPerView={1} spaceBetween={20}>
-        <SwiperSlide>
-          <div className="flex justify-center items-center">
-            <Image
-              src={"/images/products/product-2-bg-1.png"}
-              alt={"product image"}
-              width={450}
-              height={450}
-            />
-          </div>
-        </SwiperSlide>
-        <SwiperSlide>
-          <div className="flex justify-center items-center">
-            <Image
-              src={"/images/products/product-2-bg-1.png"}
-              alt={"product image"}
-              width={450}
-              height={450}
-            />
-          </div>
-        </SwiperSlide>
+      <Swiper ref={sliderRef} slidesPerView={1} spaceBetween={20} className="w-full max-w-[600px]">
+        {images.map((image, index) => (
+          <SwiperSlide key={`${image}-${index}`}>
+            <div className="relative mx-auto aspect-square w-full max-w-[600px]">
+              <Image
+                src={image}
+                alt={data.title || "Product image"}
+                fill
+                sizes="(max-width: 640px) 90vw, 600px"
+                className="object-contain p-8"
+              />
+            </div>
+          </SwiperSlide>
+        ))}
       </Swiper>
     </div>
   );
