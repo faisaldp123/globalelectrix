@@ -43,11 +43,10 @@ export default function Offers() {
   const [promotions, setPromotions] = useState<Promotion[]>([]);
 
   useEffect(() => {
-    const controller = new AbortController();
+    let isCurrent = true;
 
     fetch(`${API_URL}/promotions/active`, {
       cache: "no-store",
-      signal: controller.signal,
     })
       .then(async (response) => {
         const data = await response.json();
@@ -57,15 +56,19 @@ export default function Offers() {
         return data;
       })
       .then((data: Promotion[]) => {
-        setPromotions(Array.isArray(data) ? data : []);
+        if (isCurrent) {
+          setPromotions(Array.isArray(data) ? data : []);
+        }
       })
       .catch((error: Error) => {
-        if (error.name !== "AbortError") {
+        if (isCurrent) {
           console.error("ACTIVE PROMOTIONS ERROR:", error);
         }
       });
 
-    return () => controller.abort();
+    return () => {
+      isCurrent = false;
+    };
   }, []);
 
   if (!promotions.length) return null;

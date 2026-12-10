@@ -30,7 +30,7 @@ export default function RootLayout({
 
   return (
     <html lang="en" suppressHydrationWarning={true}>
-      <body>
+      <body className="pb-[calc(3.5rem+max(env(safe-area-inset-bottom),4px))] xl:pb-0">
         {loading ? (
           <PreLoader />
         ) : (

@@ -1,5 +1,5 @@
 "use client";
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import CustomSelect from "./CustomSelect";
 import { menuData } from "./menuData";
@@ -9,8 +9,21 @@ import { useSelector } from "react-redux";
 import { selectTotalPrice } from "@/redux/features/cart-slice";
 import { useCartModalContext } from "@/app/context/CartSidebarModalContext";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { Menu } from "@/types/Menu";
+
+type SearchProduct = {
+  id: string;
+  name: string;
+  brand: string;
+  category: string;
+};
+
+type SearchSuggestion = {
+  label: string;
+  detail: string;
+  href: string;
+};
 
 const Header = () => {
   const [searchQuery, setSearchQuery] = useState("");
@@ -18,11 +31,17 @@ const Header = () => {
   const [selectedCategory, setSelectedCategory] = useState("0");
   const [boardNames, setBoardNames] = useState<string[]>([]);
   const [managedBrands, setManagedBrands] = useState<string[]>([]);
-  const [navigationOpen, setNavigationOpen] = useState(false);
+  const [searchProducts, setSearchProducts] = useState<SearchProduct[]>([]);
+  const [searchProductsLoading, setSearchProductsLoading] = useState(true);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [activeSuggestionIndex, setActiveSuggestionIndex] = useState(-1);
+  const [brandDropdownOpen, setBrandDropdownOpen] = useState(false);
   const [stickyMenu, setStickyMenu] = useState(false);
   const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const [user, setUser] = useState<{ name?: string; email?: string } | null>(null);
+  const searchContainerRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const pathname = usePathname();
   const { openCartModal } = useCartModalContext();
 
   const product = useAppSelector((state) => state.cartReducer.items);
@@ -55,19 +74,53 @@ const Header = () => {
 
   useEffect(() => {
     const apiUrl = process.env.NEXT_PUBLIC_API_URL || "https://all-india-boards-admin-backend.onrender.com/api";
-    fetch(`${apiUrl}/products`)
-      .then((response) => response.json())
-      .then((data) => {
-        const products = Array.isArray(data?.products) ? data.products : [];
-        const names: string[] = products
-          .map((product: { brand?: { name?: string } | string; boardName?: string; manufacturer?: string }): string | undefined => {
-            if (typeof product.brand === "string") return product.brand;
-            return product.brand?.name || product.boardName || product.manufacturer;
+    const loadProducts = async () => {
+      try {
+        const firstResponse = await fetch(`${apiUrl}/products?page=1`);
+        if (!firstResponse.ok) throw new Error("Could not load products for search");
+        const firstPage = await firstResponse.json();
+        const totalPages = Math.max(1, Number(firstPage.totalPages) || 1);
+        const additionalPages = await Promise.all(
+          Array.from({ length: totalPages - 1 }, async (_, index) => {
+            const response = await fetch(`${apiUrl}/products?page=${index + 2}`);
+            if (!response.ok) throw new Error(`Could not load search products page ${index + 2}`);
+            return response.json();
           })
+        );
+        const products = [
+          ...(Array.isArray(firstPage.products) ? firstPage.products : []),
+          ...additionalPages.flatMap((page) => Array.isArray(page.products) ? page.products : []),
+        ];
+        const suggestions = products
+          .map((item): SearchProduct | null => {
+            const name = typeof item.name === "string" ? item.name.trim() : "";
+            const id = typeof item._id === "string" ? item._id : "";
+            if (!name || !id) return null;
+            const brand = typeof item.brand === "string"
+              ? item.brand
+              : item.brand?.name || item.boardName || item.manufacturer || "";
+            const category = typeof item.category === "string"
+              ? item.category
+              : item.category?.name || item.categoryName || "";
+            return { id, name, brand, category };
+          })
+          .filter((item): item is SearchProduct => item !== null);
+        setSearchProducts(suggestions);
+        const names = products
+          .map((item) => typeof item.brand === "string"
+            ? item.brand
+            : item.brand?.name || item.boardName || item.manufacturer)
           .filter((name): name is string => typeof name === "string" && name.trim().length > 0);
         setBoardNames((current) => Array.from(new Set([...current, ...names])).sort((a, b) => a.localeCompare(b)));
-      })
-      .catch(() => setBoardNames([]));
+      } catch (error) {
+        console.error("Failed to load search products:", error);
+        setSearchProducts([]);
+      } finally {
+        setSearchProductsLoading(false);
+      }
+    };
+
+    loadProducts();
   }, []);
 
   useEffect(() => {
@@ -91,14 +144,80 @@ const Header = () => {
       .catch(() => setManagedBrands([]));
   }, []);
 
+  const options = [{ label: "Category", value: "0" }, ...categories];
+  const brandNames = Array.from(new Set([...boardNames, ...managedBrands])).sort((a, b) => a.localeCompare(b));
+
+  const buildSearchHref = (query: string) => {
+    const params = new URLSearchParams();
+    if (query.trim()) params.set("search", query.trim());
+    if (selectedCategory !== "0") params.set("category", selectedCategory);
+    return `/shop${params.size ? `?${params.toString()}` : ""}`;
+  };
+
+  const query = searchQuery.trim().toLowerCase();
+  const matchingProducts = query
+    ? searchProducts
+        .filter((item) => `${item.name} ${item.brand} ${item.category}`.toLowerCase().includes(query))
+        .slice(0, 6)
+        .map((item): SearchSuggestion => ({
+          label: item.name,
+          detail: item.brand || item.category || "Product",
+          href: `/products/${encodeURIComponent(item.id)}`,
+        }))
+    : [];
+  const popularSearches: SearchSuggestion[] = query
+    ? []
+    : [
+        ...categories.slice(1, 4).map((category) => ({
+          label: category.label,
+          detail: "Category",
+          href: `/shop?category=${encodeURIComponent(category.value)}`,
+        })),
+        ...brandNames.slice(0, 4).map((brand) => ({
+          label: brand,
+          detail: "Brand",
+          href: `/shop?brand=${encodeURIComponent(brand)}`,
+        })),
+      ].slice(0, 6);
+  const searchSuggestions = query ? matchingProducts : popularSearches;
+
   const handleSearch = (event: React.FormEvent) => {
     event.preventDefault();
-    const query = searchQuery.trim();
-    const params = new URLSearchParams();
-    if (query) params.set("search", query);
-    if (selectedCategory !== "0") params.set("category", selectedCategory);
-    router.push(`/shop${params.size ? `?${params.toString()}` : ""}`);
+    const activeSuggestion = searchSuggestions[activeSuggestionIndex];
+    router.push(activeSuggestion?.href || buildSearchHref(searchQuery));
+    setSearchOpen(false);
+    setActiveSuggestionIndex(-1);
   };
+
+  const handleSearchKeyDown = (event: React.KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === "Escape") {
+      setSearchOpen(false);
+      setActiveSuggestionIndex(-1);
+      return;
+    }
+
+    if (!searchSuggestions.length) return;
+
+    if (event.key === "ArrowDown") {
+      event.preventDefault();
+      setActiveSuggestionIndex((index) => (index + 1) % searchSuggestions.length);
+    } else if (event.key === "ArrowUp") {
+      event.preventDefault();
+      setActiveSuggestionIndex((index) => index <= 0 ? searchSuggestions.length - 1 : index - 1);
+    }
+  };
+
+  useEffect(() => {
+    const closeSearchOnOutsideClick = (event: PointerEvent) => {
+      if (searchContainerRef.current && !searchContainerRef.current.contains(event.target as Node)) {
+        setSearchOpen(false);
+        setActiveSuggestionIndex(-1);
+      }
+    };
+
+    document.addEventListener("pointerdown", closeSearchOnOutsideClick);
+    return () => document.removeEventListener("pointerdown", closeSearchOnOutsideClick);
+  }, []);
 
   const signOut = () => {
     if (!window.confirm("Do you want to log out of your account?")) return;
@@ -109,8 +228,6 @@ const Header = () => {
     router.push("/");
   };
 
-  const options = [{ label: "Category", value: "0" }, ...categories];
-  const brandNames = Array.from(new Set([...boardNames, ...managedBrands])).sort((a, b) => a.localeCompare(b));
   const navigationMenu: Menu[] = menuData.map((item) => item.title.toLowerCase() === "pages" ? {
     ...item,
     title: "Brand",
@@ -123,6 +240,7 @@ const Header = () => {
   } : item);
 
   return (
+    <>
     <header
       className={`fixed left-0 top-0 w-full z-9999 bg-white transition-all ease-in-out duration-300 ${
         stickyMenu && "shadow"
@@ -131,44 +249,127 @@ const Header = () => {
       <div className="max-w-[1170px] mx-auto px-4 sm:px-7.5 xl:px-0">
         {/* <!-- header top start --> */}
         <div
-          className={`flex flex-col lg:flex-row gap-5 items-end lg:items-center xl:justify-between ease-out duration-200 ${
-            stickyMenu ? "py-4" : "py-6"
+          className={`flex flex-col gap-3 xl:flex-row xl:items-center xl:justify-between ease-out duration-200 ${
+            stickyMenu ? "py-2 sm:py-3 xl:py-4" : "py-3 sm:py-4 xl:py-6"
           }`}
         >
           {/* <!-- header top left --> */}
-          <div className="xl:w-auto flex-col sm:flex-row w-full flex sm:justify-between sm:items-center gap-5 sm:gap-10">
+          <div className="flex w-full flex-col gap-3 xl:w-auto xl:flex-row xl:items-center xl:gap-10">
+            <div className="flex w-full items-center justify-between gap-3 xl:w-auto">
             <Link className="flex-shrink-0" href="/">
               <Image
                 src="/images/logo/logo.svg"
-                alt="Logo"
+                alt="All India Boards"
                 width={219}
                 height={36}
+                className="h-auto w-[min(142px,38vw)] sm:w-[170px] xl:w-[219px]"
               />
             </Link>
+            <div className="flex shrink-0 items-center gap-2 xl:hidden">
+              <div className="relative">
+                <button
+                  type="button"
+                  aria-haspopup="menu"
+                  aria-expanded={brandDropdownOpen}
+                  onClick={() => setBrandDropdownOpen(!brandDropdownOpen)}
+                  className="flex h-9 items-center gap-1.5 rounded-full border border-gray-3 bg-white px-3 text-xs font-medium text-dark shadow-sm transition hover:border-blue hover:text-blue"
+                >
+                  Brands
+                  <svg
+                    aria-hidden="true"
+                    className={`h-3.5 w-3.5 transition-transform ${brandDropdownOpen ? "rotate-180" : ""}`}
+                    viewBox="0 0 16 16"
+                    fill="none"
+                  >
+                    <path d="m3.5 6 4.5 4 4.5-4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
+                  </svg>
+                </button>
+                {brandDropdownOpen && (
+                  <div
+                    role="menu"
+                    className="absolute right-0 top-[calc(100%+0.5rem)] z-[10000] max-h-[60vh] w-64 overflow-y-auto rounded-2xl border border-gray-3 bg-white p-2 shadow-xl"
+                  >
+                    {brandNames.length ? (
+                      brandNames.map((brand) => (
+                        <Link
+                          key={brand}
+                          role="menuitem"
+                          href={`/shop?brand=${encodeURIComponent(brand)}`}
+                          onClick={() => setBrandDropdownOpen(false)}
+                          className="block rounded-xl px-4 py-3 text-sm text-dark transition hover:bg-gray-1 hover:text-blue"
+                        >
+                          {brand}
+                        </Link>
+                      ))
+                    ) : (
+                      <p className="px-4 py-3 text-sm text-dark-4">No brands available</p>
+                    )}
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={handleOpenCartModal}
+                aria-label={`Open cart, ${product.length} items`}
+                className="relative flex h-9 w-9 items-center justify-center rounded-full text-blue transition hover:bg-gray-1"
+              >
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                  <path
+                    d="M3 4h2l2.2 11.1a2 2 0 0 0 2 1.6h8.5a2 2 0 0 0 1.9-1.4L21 9H6"
+                    stroke="currentColor"
+                    strokeWidth="1.7"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  <circle cx="10" cy="20" r="1" fill="currentColor" />
+                  <circle cx="18" cy="20" r="1" fill="currentColor" />
+                </svg>
+                <span className="absolute -right-0.5 -top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-blue text-[9px] font-medium text-white">
+                  {product.length}
+                </span>
+              </button>
+            </div>
+            </div>
 
-            <div className="max-w-[475px] w-full">
-              <form onSubmit={handleSearch}>
-                <div className="flex items-center">
-                  <CustomSelect options={options} onChange={(option) => setSelectedCategory(option.value)} />
+            <div className="relative w-full max-w-[475px]" ref={searchContainerRef}>
+              <form onSubmit={handleSearch} role="search">
+                <div className="flex items-stretch">
+                  <CustomSelect
+                    options={options}
+                    onChange={(option) => setSelectedCategory(option.value)}
+                    className="w-[120px] shrink-0 sm:w-[150px] xl:w-[180px]"
+                  />
 
-                  <div className="relative max-w-[333px] sm:min-w-[333px] w-full">
+                  <div className="relative min-w-0 flex-1">
                     {/* <!-- divider --> */}
-                    <span className="absolute left-0 top-1/2 -translate-y-1/2 inline-block w-px h-5.5 bg-gray-4"></span>
+                    <span className="absolute left-0 top-1/2 z-10 inline-block h-5.5 w-px -translate-y-1/2 bg-gray-4"></span>
                     <input
-                      onChange={(e) => setSearchQuery(e.target.value)}
+                      onFocus={() => setSearchOpen(true)}
+                      onKeyDown={handleSearchKeyDown}
+                      onChange={(event) => {
+                        setSearchQuery(event.target.value);
+                        setActiveSuggestionIndex(-1);
+                        setSearchOpen(true);
+                      }}
                       value={searchQuery}
                       type="search"
                       name="search"
                       id="search"
-                      placeholder="I am shopping for..."
+                      role="combobox"
+                      aria-autocomplete="list"
+                      aria-expanded={searchOpen}
+                      aria-controls={searchOpen ? "search-suggestions" : undefined}
+                      aria-activedescendant={activeSuggestionIndex >= 0 ? `search-suggestion-${activeSuggestionIndex}` : undefined}
+                      placeholder="Search products, brands..."
                       autoComplete="off"
-                      className="custom-search w-full rounded-r-[5px] bg-gray-1 !border-l-0 border border-gray-3 py-2.5 pl-4 pr-10 outline-none ease-in duration-200"
+                      className="custom-search h-11 w-full rounded-r-[5px] bg-gray-1 !border-l-0 border border-gray-3 py-2.5 pl-3 pr-10 text-sm outline-none transition focus:border-blue focus:bg-white sm:pl-4"
                     />
 
                     <button
                       id="search-btn"
+                      type="submit"
                       aria-label="Search"
-                      className="flex items-center justify-center absolute right-3 top-1/2 -translate-y-1/2 ease-in duration-200 hover:text-blue"
+                      className="absolute right-3 top-1/2 flex -translate-y-1/2 items-center justify-center transition hover:text-blue"
                     >
                       <svg
                         className="fill-current"
@@ -187,11 +388,77 @@ const Header = () => {
                   </div>
                 </div>
               </form>
+              {searchOpen && (
+                <div className="absolute left-0 right-0 top-[calc(100%+0.5rem)] z-[10000] max-h-[min(70vh,28rem)] overflow-y-auto rounded-2xl border border-gray-3 bg-white p-2 shadow-[0_18px_50px_rgba(15,23,42,0.18)]">
+                  <p className="px-3 pb-2 pt-1 text-[10px] font-semibold uppercase tracking-[0.14em] text-dark-4">
+                    {query ? "Suggested products" : "Popular searches"}
+                  </p>
+                  <div
+                    id="search-suggestions"
+                    role="listbox"
+                    aria-label={query ? "Search suggestions" : "Popular searches"}
+                  >
+                    {searchSuggestions.map((suggestion, index) => (
+                      <button
+                        key={`${suggestion.href}-${suggestion.label}`}
+                        id={`search-suggestion-${index}`}
+                        type="button"
+                        role="option"
+                        aria-selected={activeSuggestionIndex === index}
+                        onMouseEnter={() => setActiveSuggestionIndex(index)}
+                        onClick={() => {
+                          router.push(suggestion.href);
+                          setSearchOpen(false);
+                          setActiveSuggestionIndex(-1);
+                        }}
+                        className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-left transition ${
+                          activeSuggestionIndex === index ? "bg-blue/5 text-blue" : "text-dark hover:bg-gray-1"
+                        }`}
+                      >
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-gray-1 text-blue">
+                          <svg width="15" height="15" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+                            <circle cx="7.8" cy="7.8" r="5.3" stroke="currentColor" strokeWidth="1.5" />
+                            <path d="m12 12 4 4" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
+                          </svg>
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-medium">{suggestion.label}</span>
+                          <span className="block truncate text-xs text-dark-4">{suggestion.detail}</span>
+                        </span>
+                        <svg width="16" height="16" viewBox="0 0 16 16" fill="none" aria-hidden="true" className="shrink-0 text-dark-4">
+                          <path d="M3 8h9m-3.5-3.5L12 8l-3.5 3.5" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
+                        </svg>
+                      </button>
+                    ))}
+                  </div>
+                  {!searchSuggestions.length && (
+                    query ? (
+                      <div className="px-3 pb-2">
+                        <p className="py-2 text-sm text-dark-4">
+                          {searchProductsLoading ? "Loading product suggestions..." : "No matching products found."}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            router.push(buildSearchHref(searchQuery));
+                            setSearchOpen(false);
+                          }}
+                          className="text-sm font-semibold text-blue hover:underline"
+                        >
+                          Search all products for “{searchQuery.trim()}”
+                        </button>
+                      </div>
+                    ) : (
+                      <p className="px-3 py-2 text-sm text-dark-4">Start typing to find products and brands.</p>
+                    )
+                  )}
+                </div>
+              )}
             </div>
           </div>
 
           {/* <!-- header top right --> */}
-          <div className="flex w-full lg:w-auto items-center gap-7.5">
+          <div className="hidden items-center gap-7.5 xl:flex">
             <div className="hidden xl:flex items-center gap-3.5">
               <svg
                 width="24"
@@ -232,8 +499,8 @@ const Header = () => {
             <span className="hidden xl:block w-px h-7.5 bg-gray-4"></span>
 
             <div className="flex w-full lg:w-auto justify-between items-center gap-5">
-              <div className="flex items-center gap-5">
-                <div className="relative">
+              <div className="order-2 flex items-center gap-5">
+                <div className="relative hidden xl:block">
                 <button type="button" onClick={() => user ? setAccountMenuOpen(!accountMenuOpen) : router.push("/signin")} className="flex items-center gap-2.5 text-left">
                   <svg
                     width="24"
@@ -327,63 +594,17 @@ const Header = () => {
                 </button>
               </div>
 
-              {/* <!-- Hamburger Toggle BTN --> */}
-              <button
-                id="Toggle"
-                aria-label="Toggler"
-                className="xl:hidden block"
-                onClick={() => setNavigationOpen(!navigationOpen)}
-              >
-                <span className="block relative cursor-pointer w-5.5 h-5.5">
-                  <span className="du-block absolute right-0 w-full h-full">
-                    <span
-                      className={`block relative top-0 left-0 bg-dark rounded-sm w-0 h-0.5 my-1 ease-in-out duration-200 delay-[0] ${
-                        !navigationOpen && "!w-full delay-300"
-                      }`}
-                    ></span>
-                    <span
-                      className={`block relative top-0 left-0 bg-dark rounded-sm w-0 h-0.5 my-1 ease-in-out duration-200 delay-150 ${
-                        !navigationOpen && "!w-full delay-400"
-                      }`}
-                    ></span>
-                    <span
-                      className={`block relative top-0 left-0 bg-dark rounded-sm w-0 h-0.5 my-1 ease-in-out duration-200 delay-200 ${
-                        !navigationOpen && "!w-full delay-500"
-                      }`}
-                    ></span>
-                  </span>
-
-                  <span className="block absolute right-0 w-full h-full rotate-45">
-                    <span
-                      className={`block bg-dark rounded-sm ease-in-out duration-200 delay-300 absolute left-2.5 top-0 w-0.5 h-full ${
-                        !navigationOpen && "!h-0 delay-[0] "
-                      }`}
-                    ></span>
-                    <span
-                      className={`block bg-dark rounded-sm ease-in-out duration-200 delay-400 absolute left-0 top-2.5 w-full h-0.5 ${
-                        !navigationOpen && "!h-0 dealy-200"
-                      }`}
-                    ></span>
-                  </span>
-                </span>
-              </button>
-              {/* //   <!-- Hamburger Toggle BTN --> */}
             </div>
           </div>
         </div>
         {/* <!-- header top end --> */}
       </div>
 
-      <div className="border-t border-gray-3">
+      <div className="hidden border-t border-gray-3 xl:block">
         <div className="max-w-[1170px] mx-auto px-4 sm:px-7.5 xl:px-0">
           <div className="flex items-center justify-between">
             {/* <!--=== Main Nav Start ===--> */}
-            <div
-              className={`w-[288px] absolute right-4 top-full xl:static xl:w-auto h-0 xl:h-auto invisible xl:visible xl:flex items-center justify-between ${
-                navigationOpen &&
-                `!visible bg-white shadow-lg border border-gray-3 !h-auto max-h-[400px] overflow-y-scroll rounded-md p-5`
-              }`}
-            >
+            <div className="flex w-full items-center justify-between">
               {/* <!-- Main Nav Start --> */}
               <nav>
                 <ul className="flex xl:items-center flex-col xl:flex-row gap-5 xl:gap-6">
@@ -478,6 +699,113 @@ const Header = () => {
         </div>
       </div>
     </header>
+    <nav
+      aria-label="Mobile navigation"
+      className="fixed inset-x-0 bottom-0 z-50 border-t border-gray-3 bg-white/95 shadow-[0_-8px_24px_rgba(15,23,42,0.08)] backdrop-blur-xl xl:hidden"
+      style={{ paddingBottom: "max(env(safe-area-inset-bottom), 4px)" }}
+    >
+      <div className="mx-auto flex h-14 max-w-md items-stretch justify-around px-4">
+        <Link
+          href="/"
+          aria-current={pathname === "/" ? "page" : undefined}
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 pt-1 text-[9px] font-medium transition-colors ${
+            pathname === "/" ? "text-blue" : "text-dark-4 hover:text-blue"
+          }`}
+        >
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+          >
+            <path
+              d="m3 10 9-7 9 7v10a1 1 0 0 1-1 1h-6v-7h-4v7H4a1 1 0 0 1-1-1V10Z"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+          </svg>
+          Home
+        </Link>
+        <Link
+          href="/shop"
+          aria-current={
+            pathname.startsWith("/shop") || pathname.startsWith("/products/")
+              ? "page"
+              : undefined
+          }
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 pt-1 text-[9px] font-medium transition-colors ${
+            pathname.startsWith("/shop") || pathname.startsWith("/products/")
+              ? "text-blue"
+              : "text-dark-4 hover:text-blue"
+          }`}
+        >
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+          >
+            <path
+              d="M5 8h14l1 12H4L5 8Z"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinejoin="round"
+            />
+            <path
+              d="M9 9V6a3 3 0 0 1 6 0v3"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+          Shop
+        </Link>
+        <Link
+          href={user ? "/my-account" : "/signin"}
+          aria-current={
+            pathname.startsWith("/my-account") ||
+            pathname.startsWith("/signin") ||
+            pathname.startsWith("/signup")
+              ? "page"
+              : undefined
+          }
+          className={`flex flex-1 flex-col items-center justify-center gap-0.5 pt-1 text-[9px] font-medium transition-colors ${
+            pathname.startsWith("/my-account") ||
+            pathname.startsWith("/signin") ||
+            pathname.startsWith("/signup")
+              ? "text-blue"
+              : "text-dark-4 hover:text-blue"
+          }`}
+        >
+          <svg
+            aria-hidden="true"
+            width="18"
+            height="18"
+            viewBox="0 0 24 24"
+            fill="none"
+          >
+            <circle
+              cx="12"
+              cy="8"
+              r="3.5"
+              stroke="currentColor"
+              strokeWidth="1.6"
+            />
+            <path
+              d="M4.5 21a7.5 7.5 0 0 1 15 0"
+              stroke="currentColor"
+              strokeWidth="1.6"
+              strokeLinecap="round"
+            />
+          </svg>
+          Profile
+        </Link>
+      </div>
+    </nav>
+    </>
   );
 };
 

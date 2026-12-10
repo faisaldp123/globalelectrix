@@ -1,26 +1,42 @@
 import React from "react";
-import { AppDispatch } from "@/redux/store";
+import { AppDispatch, useAppSelector } from "@/redux/store";
 import { useDispatch } from "react-redux";
 
 import { removeItemFromWishlist } from "@/redux/features/wishlist-slice";
-import { addItemToCart } from "@/redux/features/cart-slice";
+import {
+  addItemToCart,
+  removeItemFromCart,
+} from "@/redux/features/cart-slice";
 
 import Image from "next/image";
 import Link from "next/link";
+import { showAddedToCartToast } from "@/components/Common/AddedToCartToast";
 
 const SingleItem = ({ item }) => {
   const dispatch = useDispatch<AppDispatch>();
+  const isInCart = useAppSelector((state) =>
+    state.cartReducer.items.some((cartItem) => cartItem.id === item.id)
+  );
 
   const handleRemoveFromWishlist = () => {
     dispatch(removeItemFromWishlist(item.id));
   };
 
-  const handleAddToCart = () => {
+  const handleCartToggle = () => {
+    if (isInCart) {
+      dispatch(removeItemFromCart(item.id));
+      return;
+    }
+
     dispatch(
       addItemToCart({
         ...item,
         quantity: 1,
       })
+    );
+    showAddedToCartToast(
+      item.title || "Product",
+      item.imgs?.thumbnails?.[0] || item.imgs?.previews?.[0]
     );
   };
 
@@ -113,10 +129,15 @@ const SingleItem = ({ item }) => {
 
       <div className="min-w-[150px] flex justify-end">
         <button
-          onClick={() => handleAddToCart()}
-          className="inline-flex text-dark hover:text-white bg-gray-1 border border-gray-3 py-2.5 px-6 rounded-md ease-out duration-200 hover:bg-blue hover:border-gray-3"
+          onClick={handleCartToggle}
+          aria-label={isInCart ? "Remove from cart" : "Add to cart"}
+          className={`inline-flex whitespace-nowrap border py-2.5 px-4 rounded-md ease-out duration-200 ${
+            isInCart
+              ? "border-red-light-4 bg-red-light-6 text-red hover:bg-red hover:text-white"
+              : "border-gray-3 bg-gray-1 text-dark hover:border-gray-3 hover:bg-blue hover:text-white"
+          }`}
         >
-          Add to Cart
+          {isInCart ? "Remove from cart" : "Add to Cart"}
         </button>
       </div>
     </div>
