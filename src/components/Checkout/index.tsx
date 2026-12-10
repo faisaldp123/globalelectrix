@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import Breadcrumb from "../Common/Breadcrumb";
 import Login from "./Login";
 import Shipping from "./Shipping";
@@ -21,6 +21,35 @@ import { useDispatch } from "react-redux";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 
+type PromotionSummary = {
+  id: string;
+  title: string;
+  code?: string;
+  mode: "automatic" | "coupon";
+  discountType: "percentage" | "fixed";
+  value: number;
+  discountAmount: number;
+};
+
+type PromotionQuote = {
+  subtotal: number;
+  discountAmount: number;
+  totalPrice: number;
+  appliedPromotion: PromotionSummary | null;
+  availablePromotions: PromotionSummary[];
+  couponCode: string;
+  couponValid: boolean;
+};
+
+const API_URL =
+  process.env.NEXT_PUBLIC_API_URL ||
+  "https://all-india-boards-admin-backend.onrender.com/api";
+
+const formatCurrency = (amount: number) =>
+  `₹${Number(amount || 0).toLocaleString("en-IN", {
+    maximumFractionDigits: 2,
+  })}`;
+
 const Checkout = () => {
   const cartItems =
     useAppSelector(selectCartItems);
@@ -33,6 +62,80 @@ const Checkout = () => {
 
   const [loading, setLoading] =
     useState(false);
+  const [phone, setPhone] = useState("");
+  const [couponInput, setCouponInput] = useState("");
+  const [appliedCouponCode, setAppliedCouponCode] = useState("");
+  const [promotionQuote, setPromotionQuote] =
+    useState<PromotionQuote | null>(null);
+  const [promotionLoading, setPromotionLoading] = useState(false);
+  const [promotionError, setPromotionError] = useState("");
+
+  useEffect(() => {
+    const token = localStorage.getItem("userToken");
+    if (!token || cartItems.length === 0) {
+      setPromotionQuote(null);
+      setPromotionLoading(false);
+      setPromotionError("");
+      return;
+    }
+
+    const controller = new AbortController();
+    setPromotionLoading(true);
+    const timeoutId = window.setTimeout(async () => {
+      try {
+        const response = await fetch(`${API_URL}/promotions/quote`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({
+            products: cartItems.map((item) => ({
+              productId: item.id,
+              quantity: item.quantity,
+            })),
+            phone,
+            couponCode: appliedCouponCode,
+          }),
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        const data = await response.json();
+        if (!response.ok) {
+          throw new Error(data.message || "Could not check promotions");
+        }
+        setPromotionQuote(data);
+        setPromotionError("");
+      } catch (error: any) {
+        if (error?.name !== "AbortError") {
+          setPromotionQuote(null);
+          setPromotionError(
+            error?.message || "Could not check promotions for this order"
+          );
+        }
+      } finally {
+        if (!controller.signal.aborted) {
+          setPromotionLoading(false);
+        }
+      }
+    }, 250);
+
+    return () => {
+      window.clearTimeout(timeoutId);
+      controller.abort();
+    };
+  }, [cartItems, phone, appliedCouponCode]);
+
+  const applyCoupon = () => {
+    setAppliedCouponCode(couponInput.trim().toUpperCase());
+    setPromotionError("");
+  };
+
+  const removeCoupon = () => {
+    setCouponInput("");
+    setAppliedCouponCode("");
+    setPromotionError("");
+  };
 
   /* =========================================================
      HANDLE CHECKOUT
@@ -84,6 +187,20 @@ const Checkout = () => {
         "/signin"
       );
 
+      return;
+    }
+
+    if (promotionLoading) {
+      toast.error("Please wait while we check your offers");
+      return;
+    }
+    if (
+      appliedCouponCode &&
+      (promotionError ||
+        !promotionQuote?.couponValid ||
+        promotionQuote.couponCode !== appliedCouponCode)
+    ) {
+      toast.error("Please apply a valid coupon code before placing your order");
       return;
     }
 
@@ -337,6 +454,7 @@ const Checkout = () => {
                   products,
                   shippingAddress,
                   paymentMethod,
+                couponCode: appliedCouponCode,
                 }),
 
               signal:
@@ -517,7 +635,7 @@ const Checkout = () => {
                 <Login />
 
                 {/* BILLING */}
-                <Billing />
+                <Billing onPhoneChange={setPhone} />
 
                 {/* SHIPPING */}
                 <Shipping />
@@ -641,34 +759,43 @@ const Checkout = () => {
 
                     <div className="flex items-center justify-between py-5 border-b border-gray-3">
 
-                      <p className="text-dark">
-                        Shipping Fee
-                      </p>
-
-                      <p className="text-dark text-right">
-                        Free
-                      </p>
-
+                      <p className="text-dark">Shipping Fee</p>
+                      <p className="text-dark text-right">Free</p>
                     </div>
 
-                    {/* TOTAL */}
+                    <div className="flex items-center justify-between py-5 border-b border-gray-3">
+                      <p className="text-dark">Subtotal</p>
+                      <p className="text-dark text-right">
+                        {formatCurrency(
+                          promotionQuote?.subtotal ?? totalPrice
+                        )}
+                      </p>
+                    </div>
+
+                    {Number(promotionQuote?.discountAmount) > 0 && (
+                      <div className="flex items-center justify-between py-5 border-b border-gray-3">
+                        <p className="text-green">
+                          {promotionQuote.appliedPromotion?.title ||
+                            "Offer discount"}
+                        </p>
+                        <p className="text-green text-right">
+                          −
+                          {formatCurrency(
+                            promotionQuote.discountAmount
+                          )}
+                        </p>
+                      </div>
+                    )}
 
                     <div className="flex items-center justify-between pt-5">
-
                       <p className="font-medium text-lg text-dark">
                         Total
                       </p>
-
                       <p className="font-medium text-lg text-dark text-right">
-                        ₹
-                        {Number(
-                          totalPrice ||
-                            0
-                        ).toLocaleString(
-                          "en-IN"
+                        {formatCurrency(
+                          promotionQuote?.totalPrice ?? totalPrice
                         )}
                       </p>
-
                     </div>
 
                   </div>
@@ -677,7 +804,16 @@ const Checkout = () => {
 
                 {/* COUPON */}
 
-                <Coupon />
+                <Coupon
+                  code={couponInput}
+                  appliedCode={appliedCouponCode}
+                  onCodeChange={setCouponInput}
+                  onApply={applyCoupon}
+                  onRemove={removeCoupon}
+                  loading={promotionLoading}
+                  error={promotionError}
+                  quote={promotionQuote}
+                />
 
                 {/* SHIPPING METHOD */}
 
