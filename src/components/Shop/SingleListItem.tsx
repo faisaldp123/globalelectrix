@@ -4,16 +4,23 @@ import React from "react";
 import { Product } from "@/types/product";
 import { useModalContext } from "@/app/context/QuickViewModalContext";
 import { updateQuickView } from "@/redux/features/quickView-slice";
-import { addItemToCart } from "@/redux/features/cart-slice";
+import {
+  addItemToCart,
+  removeItemFromCart,
+} from "@/redux/features/cart-slice";
 import { addItemToWishlist } from "@/redux/features/wishlist-slice";
 import { useDispatch } from "react-redux";
-import { AppDispatch } from "@/redux/store";
+import { AppDispatch, useAppSelector } from "@/redux/store";
 import Image from "next/image";
 import ProductCardLink from "@/components/Common/ProductCardLink";
+import { showAddedToCartToast } from "@/components/Common/AddedToCartToast";
 
 const SingleListItem = ({ item }: { item: Product }) => {
   const { openModal } = useModalContext();
   const dispatch = useDispatch<AppDispatch>();
+  const isInCart = useAppSelector((state) =>
+    state.cartReducer.items.some((cartItem) => cartItem.id === item.id)
+  );
 
   // update the QuickView state
   const handleQuickViewUpdate = () => {
@@ -21,12 +28,21 @@ const SingleListItem = ({ item }: { item: Product }) => {
   };
 
   // add to cart
-  const handleAddToCart = () => {
+  const handleCartToggle = () => {
+    if (isInCart) {
+      dispatch(removeItemFromCart(item.id));
+      return;
+    }
+
     dispatch(
       addItemToCart({
         ...item,
         quantity: 1,
       })
+    );
+    showAddedToCartToast(
+      item.title || "Product",
+      item.imgs?.thumbnails?.[0] || item.imgs?.previews?.[0]
     );
   };
 
@@ -41,9 +57,9 @@ const SingleListItem = ({ item }: { item: Product }) => {
   };
 
   return (
-    <div className="group relative h-[270px] rounded-lg bg-white shadow-1">
+    <div className="group relative h-[270px] overflow-hidden rounded-2xl border border-gray-3 bg-white shadow-sm transition hover:border-blue/30 hover:shadow-md">
       <div className="flex h-full">
-        <div className="shadow-list relative h-full w-2/5 max-w-[270px] shrink-0 overflow-hidden flex items-center justify-center bg-white p-4">
+        <div className="shadow-list relative h-full w-2/5 max-w-[270px] shrink-0 overflow-hidden border-r border-gray-3 bg-white p-4 flex items-center justify-center">
           <Image
             src={item.imgs.previews[0]}
             alt={item.title}
@@ -85,10 +101,15 @@ const SingleListItem = ({ item }: { item: Product }) => {
             </button>
 
             <button
-              onClick={() => handleAddToCart()}
-              className="inline-flex font-medium text-custom-sm py-[7px] px-5 rounded-[5px] bg-blue text-white ease-out duration-200 hover:bg-blue-dark"
+              onClick={handleCartToggle}
+              aria-label={isInCart ? "Remove from cart" : "Add to cart"}
+              className={`inline-flex whitespace-nowrap font-medium text-custom-sm py-[7px] px-3 rounded-[5px] ease-out duration-200 ${
+                isInCart
+                  ? "bg-gray-1 text-dark hover:bg-red-light-6 hover:text-red"
+                  : "bg-blue text-white hover:bg-blue-dark"
+              }`}
             >
-              Add to cart
+              {isInCart ? "Remove from cart" : "Add to cart"}
             </button>
 
             <button
@@ -115,20 +136,20 @@ const SingleListItem = ({ item }: { item: Product }) => {
           </div>
         </div>
 
-        <div className="h-full min-w-0 flex-1 flex flex-col gap-5 sm:flex-row sm:items-center justify-center sm:justify-between py-5 px-4 sm:px-7.5 lg:pl-11 lg:pr-12">
-          <div>
-            <h3 className="mb-1.5 line-clamp-2 font-medium text-dark ease-out duration-200 group-hover:text-blue">
+        <div className="h-full min-w-0 flex-1 flex flex-col items-center gap-5 sm:flex-row sm:items-center justify-center sm:justify-between py-5 px-4 text-center sm:text-left sm:px-7.5 lg:pl-11 lg:pr-12">
+          <div className="w-full">
+            <h3 className="mb-1.5 line-clamp-2 text-center font-medium text-dark ease-out duration-200 group-hover:text-blue sm:text-left">
               {item.title}
             </h3>
 
-            <span className="flex items-center gap-2 font-medium text-lg">
+            <span className="flex items-center justify-center gap-2 font-medium text-lg sm:justify-start">
               <span className="text-dark">₹{item.discountedPrice}</span>
               <span className="text-dark-4 line-through">₹{item.price}</span>
             </span>
           </div>
 
-          <div className="flex items-center gap-2.5 mb-2">
-            <div className="flex items-center gap-1">
+          <div className="mb-2 flex items-center justify-center gap-2.5 sm:justify-start">
+            <div className="flex items-center justify-center gap-1">
               <Image
                 src="/images/icons/icon-star.svg"
                 alt="star icon"

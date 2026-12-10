@@ -4,14 +4,18 @@ import Image from "next/image";
 import { Product } from "@/types/product";
 import { useModalContext } from "@/app/context/QuickViewModalContext";
 import { updateQuickView } from "@/redux/features/quickView-slice";
-import { addItemToCart } from "@/redux/features/cart-slice";
+import {
+  addItemToCart,
+  removeItemFromCart,
+} from "@/redux/features/cart-slice";
 import { addItemToWishlist } from "@/redux/features/wishlist-slice";
 import { updateproductDetails } from "@/redux/features/product-details";
 import { useDispatch } from "react-redux";
-import { AppDispatch } from "@/redux/store";
+import { AppDispatch, useAppSelector } from "@/redux/store";
 import { useRouter } from "next/navigation";
 import toast from "react-hot-toast";
 import ProductCardLink from "./ProductCardLink";
+import { showAddedToCartToast } from "./AddedToCartToast";
 
 const ProductItem = ({ item }: { item: Product }) => {
   const { openModal } = useModalContext();
@@ -20,6 +24,9 @@ const ProductItem = ({ item }: { item: Product }) => {
 
   // Extract variables safely to handle both mock data and backend schema models
   const id = item.id || (item as any)._id;
+  const isInCart = useAppSelector((state) =>
+    state.cartReducer.items.some((cartItem) => cartItem.id === id)
+  );
   const productHref = `/products/${encodeURIComponent(String(id))}`;
   const title = item.title || (item as any).name || "Product";
   const price = item.price || 0;
@@ -61,20 +68,19 @@ const ProductItem = ({ item }: { item: Product }) => {
   };
 
   // add to cart
-  const handleAddToCart = () => {
+  const handleCartToggle = () => {
+    if (isInCart) {
+      dispatch(removeItemFromCart(id));
+      return;
+    }
+
     if (!localStorage.getItem("userToken")) {
       toast.error("Please sign in before adding items to your cart");
       router.push(`/signin?next=${encodeURIComponent(productHref)}`);
       return;
     }
     dispatch(addItemToCart(normalizedItem));
-    toast.success(`${title} added to cart!`, {
-      style: {
-        borderRadius: '8px',
-        background: '#111',
-        color: '#fff',
-      }
-    });
+    showAddedToCartToast(title, mainImage);
   };
 
   const handleItemToWishList = () => {
@@ -103,8 +109,8 @@ const ProductItem = ({ item }: { item: Product }) => {
   };
 
   return (
-    <div className="group relative flex h-full flex-col">
-      <div className="relative mb-4 flex h-[270px] shrink-0 items-center justify-center overflow-hidden rounded-lg bg-white">
+    <div className="group relative flex h-full flex-col items-center rounded-2xl border border-gray-3 bg-white p-3 text-center shadow-sm transition duration-200 hover:border-blue/30 hover:shadow-md sm:p-4">
+      <div className="relative mb-4 flex h-[240px] w-full shrink-0 items-center justify-center overflow-hidden rounded-xl border border-gray-3 bg-gray-1/30 sm:h-[270px]">
         <Image
           src={mainImage}
           alt={title}
@@ -147,10 +153,15 @@ const ProductItem = ({ item }: { item: Product }) => {
           </button>
 
           <button
-            onClick={() => handleAddToCart()}
-            className="inline-flex font-medium text-custom-sm py-[7px] px-5 rounded-[5px] bg-blue text-white ease-out duration-200 hover:bg-blue-dark"
+            onClick={handleCartToggle}
+            aria-label={isInCart ? "Remove from cart" : "Add to cart"}
+            className={`inline-flex whitespace-nowrap font-medium text-custom-sm py-[7px] px-3 rounded-[5px] ease-out duration-200 ${
+              isInCart
+                ? "bg-gray-1 text-dark hover:bg-red-light-6 hover:text-red"
+                : "bg-blue text-white hover:bg-blue-dark"
+            }`}
           >
-            Add to cart
+            {isInCart ? "Remove from cart" : "Add to cart"}
           </button>
 
           <button
@@ -178,8 +189,8 @@ const ProductItem = ({ item }: { item: Product }) => {
         </div>
       </div>
 
-      <div className="flex min-h-5 items-center gap-2.5 mb-2">
-        <div className="flex items-center gap-1">
+      <div className="mb-2 flex min-h-5 items-center justify-center gap-2.5">
+        <div className="flex items-center justify-center gap-1">
           <Image
             src="/images/icons/icon-star.svg"
             alt="star icon"
@@ -215,11 +226,11 @@ const ProductItem = ({ item }: { item: Product }) => {
         <p className="text-custom-sm">({reviews})</p>
       </div>
 
-      <h3 className="mb-1.5 min-h-12 line-clamp-2 font-medium text-dark ease-out duration-200 group-hover:text-blue">
+      <h3 className="mb-1.5 min-h-12 w-full line-clamp-2 text-center font-medium text-dark ease-out duration-200 group-hover:text-blue">
         {title}
       </h3>
 
-      <span className="mt-auto flex items-center gap-2 font-medium text-lg">
+      <span className="mt-auto flex flex-wrap items-center justify-center gap-2 text-center font-medium text-lg">
         <span className="text-dark">₹{discountedPrice}</span>
         <span className="text-dark-4 line-through">₹{price}</span>
       </span>
