@@ -256,13 +256,13 @@ const Header = () => {
           {/* <!-- header top left --> */}
           <div className="flex w-full flex-col gap-3 xl:w-auto xl:flex-row xl:items-center xl:gap-10">
             <div className="flex w-full items-center justify-between gap-3 xl:w-auto">
-            <Link className="flex-shrink-0" href="/">
+            <Link className="min-w-0 shrink" href="/">
               <Image
-                src="/images/logo/logo.svg"
+                src="/images/logo/aib-logo.png"
                 alt="All India Boards"
-                width={219}
-                height={36}
-                className="h-auto w-[min(142px,38vw)] sm:w-[170px] xl:w-[219px]"
+                width={1112}
+                height={320}
+                className="block h-auto w-[40vw] max-w-[150px] sm:w-[170px] sm:max-w-none xl:w-[200px]"
               />
             </Link>
             <div className="flex shrink-0 items-center gap-2 xl:hidden">
