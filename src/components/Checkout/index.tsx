@@ -41,9 +41,81 @@ type PromotionQuote = {
   couponValid: boolean;
 };
 
+type RazorpayPaymentResponse = {
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+};
+
+type RazorpayPaymentFailure = {
+  error?: {
+    description?: string;
+  };
+};
+
+type RazorpayCheckoutOptions = {
+  key: string;
+  amount: number;
+  currency: string;
+  name: string;
+  description: string;
+  order_id: string;
+  handler: (response: RazorpayPaymentResponse) => void;
+  modal: {
+    ondismiss: () => void;
+  };
+  prefill: {
+    name: string;
+    contact: string;
+  };
+  theme: {
+    color: string;
+  };
+};
+
+type RazorpayCheckoutInstance = {
+  open: () => void;
+  on: (
+    event: "payment.failed",
+    callback: (response: RazorpayPaymentFailure) => void
+  ) => void;
+};
+
+declare global {
+  interface Window {
+    Razorpay?: new (
+      options: RazorpayCheckoutOptions
+    ) => RazorpayCheckoutInstance;
+  }
+}
+
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ||
   "https://all-india-boards-admin-backend.onrender.com/api";
+
+const loadRazorpayScript = () =>
+  new Promise<void>((resolve, reject) => {
+    if (window.Razorpay) {
+      resolve();
+      return;
+    }
+
+    const script = document.createElement("script");
+    script.src = "https://checkout.razorpay.com/v1/checkout.js";
+    script.async = true;
+    script.onload = () => {
+      if (window.Razorpay) {
+        resolve();
+      } else {
+        reject(new Error("Razorpay checkout could not be initialized"));
+      }
+    };
+    script.onerror = () => {
+      script.remove();
+      reject(new Error("Unable to load Razorpay checkout"));
+    };
+    document.body.appendChild(script);
+  });
 
 const formatCurrency = (amount: number) =>
   `₹${Number(amount || 0).toLocaleString("en-IN", {
@@ -62,6 +134,10 @@ const Checkout = () => {
 
   const [loading, setLoading] =
     useState(false);
+  const [pendingOnlineOrder, setPendingOnlineOrder] = useState<{
+    orderId: string;
+    cartKey: string;
+  } | null>(null);
   const [phone, setPhone] = useState("");
   const [couponInput, setCouponInput] = useState("");
   const [appliedCouponCode, setAppliedCouponCode] = useState("");
@@ -145,6 +221,7 @@ const Checkout = () => {
     e: React.FormEvent<HTMLFormElement>
   ) => {
     e.preventDefault();
+    let keepLoadingForPayment = false;
 
     /* -----------------------------------------
        PREVENT DOUBLE CLICK
@@ -403,6 +480,29 @@ const Checkout = () => {
         return;
       }
 
+      const cartKey = JSON.stringify({
+        products: products.map(({ productId, quantity }) => ({
+          productId,
+          quantity,
+        })),
+        shippingAddress,
+        couponCode: appliedCouponCode,
+      });
+
+      if (
+        paymentMethod === "Online" &&
+        pendingOnlineOrder &&
+        pendingOnlineOrder.cartKey !== cartKey
+      ) {
+        throw new Error(
+          "Your previous online order is still awaiting payment. Retry that payment before changing the cart."
+        );
+      }
+
+      if (paymentMethod === "Online") {
+        await loadRazorpayScript();
+      }
+
       /* -----------------------------------------
          API URL
       ----------------------------------------- */
@@ -412,180 +512,188 @@ const Checkout = () => {
           .NEXT_PUBLIC_API_URL ||
         "https://all-india-boards-admin-backend.onrender.com/api";
 
-      console.log(
-        "Creating order..."
-      );
+      let orderId =
+        paymentMethod === "Online" &&
+        pendingOnlineOrder?.cartKey === cartKey
+          ? pendingOnlineOrder.orderId
+          : "";
 
-      /* -----------------------------------------
-         REQUEST TIMEOUT
-      ----------------------------------------- */
+      if (!orderId) {
+        console.log("Creating order...");
 
-      const controller =
-        new AbortController();
+        const controller = new AbortController();
+        const timeoutId = window.setTimeout(() => controller.abort(), 30000);
+        let response: Response;
 
-      const timeoutId =
-        window.setTimeout(
-          () => {
-            controller.abort();
-          },
-          30000
-        );
-
-      let response: Response;
-
-      try {
-        response =
-          await fetch(
-            `${API_URL}/orders`,
-            {
-              method:
-                "POST",
-
-              headers: {
-                "Content-Type":
-                  "application/json",
-
-                Authorization:
-                  `Bearer ${token}`,
-              },
-
-              body:
-                JSON.stringify({
-                  products,
-                  shippingAddress,
-                  paymentMethod,
-                couponCode: appliedCouponCode,
-                }),
-
-              signal:
-                controller.signal,
-
-              cache:
-                "no-store",
-            }
-          );
-      } catch (error: any) {
-        /* -----------------------------------------
-           REQUEST TIMEOUT
-        ----------------------------------------- */
-
-        if (
-          error?.name ===
-          "AbortError"
-        ) {
-          throw new Error(
-            "The server took too long to respond. Please try again."
-          );
-        }
-
-        throw new Error(
-          "Unable to connect to the order server. Please check your internet connection and try again."
-        );
-      } finally {
-        window.clearTimeout(
-          timeoutId
-        );
-      }
-
-      /* -----------------------------------------
-         READ RESPONSE
-      ----------------------------------------- */
-
-      const responseText =
-        await response.text();
-
-      let data: any = {};
-
-      if (
-        responseText
-      ) {
         try {
-          data =
-            JSON.parse(
-              responseText
+          response = await fetch(`${API_URL}/orders`, {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              Authorization: `Bearer ${token}`,
+            },
+            body: JSON.stringify({
+              products,
+              shippingAddress,
+              paymentMethod,
+              couponCode: appliedCouponCode,
+            }),
+            signal: controller.signal,
+            cache: "no-store",
+          });
+        } catch (error: any) {
+          if (error?.name === "AbortError") {
+            throw new Error(
+              "The server took too long to respond. Please try again."
             );
-        } catch {
-          data = {
-            message:
-              responseText,
-          };
+          }
+          throw new Error(
+            "Unable to connect to the order server. Please check your internet connection and try again."
+          );
+        } finally {
+          window.clearTimeout(timeoutId);
+        }
+
+        const responseText = await response.text();
+        let data: any = {};
+
+        if (responseText) {
+          try {
+            data = JSON.parse(responseText);
+          } catch {
+            data = { message: responseText };
+          }
+        }
+
+        if (!response.ok) {
+          throw new Error(
+            data?.message || data?.error || "Failed to place order"
+          );
+        }
+
+        orderId =
+          data?.order?._id ||
+          data?._id ||
+          data?.order?.id ||
+          data?.id;
+
+        if (!orderId) {
+          console.error("Order API response:", data);
+          throw new Error(
+            "Order was created, but the order ID was not returned by the server."
+          );
+        }
+
+        if (paymentMethod === "Online") {
+          setPendingOnlineOrder({ orderId, cartKey });
         }
       }
 
       /* -----------------------------------------
-         API ERROR
+         RAZORPAY PAYMENT
       ----------------------------------------- */
 
-      if (
-        !response.ok
-      ) {
-        throw new Error(
-          data?.message ||
-            data?.error ||
-            "Failed to place order"
-        );
+      if (paymentMethod === "Online") {
+        const paymentOrderResponse = await fetch(`${API_URL}/payment/create`, {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${token}`,
+          },
+          body: JSON.stringify({ orderId }),
+          cache: "no-store",
+        });
+        const paymentOrderData = await paymentOrderResponse.json();
+
+        if (!paymentOrderResponse.ok) {
+          throw new Error(
+            paymentOrderData?.message || "Unable to start Razorpay payment"
+          );
+        }
+        if (!window.Razorpay) {
+          throw new Error("Razorpay checkout could not be initialized");
+        }
+
+        const checkout = new window.Razorpay({
+          key: paymentOrderData.keyId,
+          amount: paymentOrderData.amount,
+          currency: paymentOrderData.currency,
+          name: "All India Boards",
+          description: "Order payment",
+          order_id: paymentOrderData.id,
+          prefill: {
+            name: shippingAddress.fullName,
+            contact: shippingAddress.phone,
+          },
+          theme: { color: "#2563eb" },
+          modal: {
+            ondismiss: () => {
+              setLoading(false);
+              toast.error("Payment was not completed. You can retry it.");
+            },
+          },
+          handler: async (paymentResponse) => {
+            try {
+              const verificationResponse = await fetch(
+                `${API_URL}/payment/verify`,
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${token}`,
+                  },
+                  body: JSON.stringify({
+                    orderId,
+                    ...paymentResponse,
+                  }),
+                  cache: "no-store",
+                }
+              );
+              const verificationData = await verificationResponse.json();
+
+              if (!verificationResponse.ok) {
+                throw new Error(
+                  verificationData?.message ||
+                    "Razorpay could not verify the payment"
+                );
+              }
+
+              setPendingOnlineOrder(null);
+              dispatch(removeAllItemsFromCart());
+              toast.success("Payment successful!");
+              router.push(
+                `/mail-success?orderId=${encodeURIComponent(orderId)}`
+              );
+            } catch (error: any) {
+              toast.error(
+                error?.message ||
+                  "Payment was received but could not be verified. Contact support before retrying."
+              );
+            } finally {
+              setLoading(false);
+            }
+          },
+        });
+
+        checkout.on("payment.failed", (failure) => {
+          setLoading(false);
+          toast.error(
+            failure.error?.description || "Razorpay payment failed. You can retry."
+          );
+        });
+
+        keepLoadingForPayment = true;
+        checkout.open();
+        return;
       }
 
       /* -----------------------------------------
-         GET ORDER ID
+         COD SUCCESS
       ----------------------------------------- */
 
-      const orderId =
-        data?.order?._id ||
-        data?._id ||
-        data?.order?.id ||
-        data?.id;
-
-      if (
-        !orderId
-      ) {
-        console.error(
-          "Order API response:",
-          data
-        );
-
-        throw new Error(
-          "Order was created, but the order ID was not returned by the server."
-        );
-      }
-
-      console.log(
-        "Order created successfully:",
-        data
-      );
-
-      console.log(
-        "Order ID:",
-        orderId
-      );
-
-      /* -----------------------------------------
-         SUCCESS
-      ----------------------------------------- */
-
-      toast.success(
-        "Order placed successfully!"
-      );
-
-      /* -----------------------------------------
-         CLEAR CART
-         
-         ONLY after successful order creation.
-      ----------------------------------------- */
-
-      dispatch(
-        removeAllItemsFromCart()
-      );
-
-      /* -----------------------------------------
-         SUCCESS PAGE
-      ----------------------------------------- */
-
-      router.push(
-        `/mail-success?orderId=${encodeURIComponent(
-          orderId
-        )}`
-      );
+      dispatch(removeAllItemsFromCart());
+      toast.success("Order placed successfully!");
+      router.push(`/mail-success?orderId=${encodeURIComponent(orderId)}`);
     } catch (error: any) {
       console.error(
         "CHECKOUT ERROR:",
@@ -601,7 +709,9 @@ const Checkout = () => {
          ALWAYS RESET LOADING
       ----------------------------------------- */
 
-      setLoading(false);
+      if (!keepLoadingForPayment) {
+        setLoading(false);
+      }
     }
   };
 
